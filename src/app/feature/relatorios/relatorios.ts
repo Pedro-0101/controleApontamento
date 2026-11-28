@@ -45,6 +45,7 @@ const STATUS_OPTIONS_BASE: string[] = [
   'Suspensao',
   'Licença Maternidade/ Paternidade',
   'Licença Nojo',
+  'Licença Casamento',
   'Não bate ponto'
 ];
 
@@ -959,7 +960,7 @@ export class Relatorios {
 
   private pdfContarStatus(dias: MarcacaoDia[]) {
     const c = { ok: 0, corrigido: 0, incompleto: 0, falta: 0, faltaConfirmada: 0, atraso: 0, atrasoConfirmado: 0, ausencia: 0, outros: 0 };
-    const ausencias = new Set(['Folga', 'Ferias', 'Férias', 'Afastado', 'Atestado', 'Suspensao', 'BH', 'BH do Atraso']);
+    const ausencias = new Set(['Folga', 'Ferias', 'Férias', 'Afastado', 'Atestado', 'Suspensao', 'BH', 'BH do Atraso', 'Licença Maternidade/ Paternidade', 'Licença Nojo', 'Licença Casamento']);
     for (const dia of dias) {
       const s = dia.getStatus();
       if      (s === 'Ok')                c.ok++;
@@ -994,6 +995,9 @@ export class Relatorios {
       'BH':                { bg: [204, 251, 241], text: [15,  118, 110] },
       'BH do Atraso':      { bg: [204, 251, 241], text: [15,  118, 110] },
       'Suspensao':         { bg: [237, 233, 254], text: [91,  33,  182] },
+      'Licença Maternidade/ Paternidade': { bg: [250, 232, 255], text: [112, 26,  117] },
+      'Licença Nojo':      { bg: [241, 245, 249], text: [15,  23,  42]  },
+      'Licença Casamento': { bg: [255, 228, 230], text: [136, 19,  55]  },
     };
     return mapa[status] ?? null;
   }

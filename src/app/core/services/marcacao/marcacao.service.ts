@@ -132,7 +132,7 @@ export class MarcacaoService {
 
   // ── Cards de métricas operacionais ────────────────────────────────────────
 
-  private readonly AFASTAMENTO_EVENTOS = ['Ferias', 'Atestado', 'Afastado', 'Suspensao', 'Folga', 'Feriado', 'Licença Maternidade/ Paternidade', 'Licença Nojo'];
+  private readonly AFASTAMENTO_EVENTOS = ['Ferias', 'Atestado', 'Afastado', 'Suspensao', 'Folga', 'Feriado', 'Licença Maternidade/ Paternidade', 'Licença Nojo', 'Licença Casamento'];
 
   readonly _totalFuncionarios = computed(() => this.marcacoesFiltradas().length);
 
@@ -1080,7 +1080,7 @@ export class MarcacaoService {
   }
 
   static getPeriodEvents(): string[] {
-    return ['Ferias', 'Atestado', 'Afastado', 'Suspensao', 'Feriado', 'BH', 'Licença Maternidade/ Paternidade', 'Licença Nojo'];
+    return ['Ferias', 'Atestado', 'Afastado', 'Suspensao', 'Feriado', 'BH', 'Licença Maternidade/ Paternidade', 'Licença Nojo', 'Licença Casamento'];
   }
 
   filtrarMarcacoesPorEmpresa(empresas: string[]): void {

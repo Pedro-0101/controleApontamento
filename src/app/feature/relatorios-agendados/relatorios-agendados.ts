@@ -68,6 +68,7 @@ export class RelatoriosAgendados implements OnInit, OnDestroy {
     'Feriado',
     'Licença Maternidade/ Paternidade',
     'Licença Nojo',
+    'Licença Casamento',
   ];
 
   readonly diasOptions: OpcaoDia[] = [

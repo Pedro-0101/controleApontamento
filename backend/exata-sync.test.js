@@ -155,6 +155,7 @@ test('mapeia códigos de status da Exata para eventos locais', () => {
   assert.equal(mapStatusParaEvento('SUSPENSAO'), 'Suspensao');
   assert.equal(mapStatusParaEvento('LICENCA MATERNIDADE'), 'Licença Maternidade/ Paternidade');
   assert.equal(mapStatusParaEvento('Licença Nojo'), 'Licença Nojo');
+  assert.equal(mapStatusParaEvento('LICENCA CASAMENTO'), 'Licença Casamento');
   assert.equal(mapStatusParaEvento('ATIVO'), null);
   assert.equal(mapStatusParaEvento('DEMITIDO'), null);
 });

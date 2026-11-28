@@ -88,6 +88,7 @@ const EVENTOS_LOCAIS = [
   'BH',
   'Licença Maternidade/ Paternidade',
   'Licença Nojo',
+  'Licença Casamento',
 ];
 
 function normalizeTexto(value) {
@@ -618,6 +619,7 @@ const STATUS_EVENTO_REGRAS = [
   { regex: /banco|bh/, evento: 'BH' },
   { regex: /matern|patern/, evento: 'Licença Maternidade/ Paternidade' },
   { regex: /nojo|obito|falecimento/, evento: 'Licença Nojo' },
+  { regex: /casamento|gala/, evento: 'Licença Casamento' },
 ];
 
 /**

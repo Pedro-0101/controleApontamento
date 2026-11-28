@@ -30,6 +30,7 @@ export const EVENT_TYPES: Record<string, EventTypeMeta> = {
   BH:        { id: 'BH',        label: 'Banco de Horas',                cls: 'bh',        bdVar: '--bh-bd'        },
   'Licença Maternidade/ Paternidade': { id: 'Licença Maternidade/ Paternidade', label: 'Licença Maternidade/ Paternidade', cls: 'licencamatpat', bdVar: '--licencamatpat-bd' },
   'Licença Nojo':                   { id: 'Licença Nojo',                      label: 'Licença Nojo',                   cls: 'licencanojo',   bdVar: '--licencanojo-bd'   },
+  'Licença Casamento':              { id: 'Licença Casamento',                label: 'Licença Casamento',              cls: 'licencacasamento', bdVar: '--licencacasamento-bd' },
 };
 
 export interface GanttBar {

@@ -11,7 +11,7 @@ const { consultarMarcacoesLocais } = require('./marcacoes-locais');
 
 const AFASTAMENTO_EVENTOS = [
   'Ferias', 'Atestado', 'Afastado', 'Suspensao', 'Folga',
-  'Feriado', 'Licença Maternidade/ Paternidade', 'Licença Nojo',
+  'Feriado', 'Licença Maternidade/ Paternidade', 'Licença Nojo', 'Licença Casamento',
 ];
 
 function pad(n) {
