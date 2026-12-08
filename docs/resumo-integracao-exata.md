@@ -43,6 +43,7 @@ EXATA_API_TIMEOUT_MS=30000
 EXATA_TOKEN_TTL_MS=900000
 EXATA_PONTOS_QTDE=100
 EXATA_INCREMENTAL_DIAS=30
+EXATA_INCREMENTAL_OVERLAP_DIAS=2
 ```
 
 O modelo completo está em `backend/.env.example`. Nenhuma credencial é enviada ao frontend
@@ -136,6 +137,11 @@ Consulta os pontos não exportados (`status = "N"`). Quando não existe estado a
 `EXATA_INCREMENTAL_DIAS` (padrão 30) como janela inicial. O progresso fica em
 `marcacao_sync_estado_exata`.
 
+Como a Exata pode exportar com atraso pontos de dias anteriores (por exemplo, uma marcação
+do dia 04 coletada e exportada só no dia 05), o incremental reconsulta também os últimos
+`EXATA_INCREMENTAL_OVERLAP_DIAS` dias (padrão 2) antes da última data sincronizada. O upsert
+é idempotente, então a sobreposição não gera duplicatas.
+
 ### 5.3 Rollout completo (Fase 6)
 
 O botão **Executar rollout** no painel ExataWeb executa, em sequência:
@@ -154,8 +160,13 @@ durante todo o processo.
 
 A tela **ExataWeb → Cobertura de funcionários** compara o que a API retorna com o
 `qrcod_2023`, por matrícula e empresa, e classifica em `CADASTRADO`,
-`CADASTRADO_SEM_EMPRESA`, `OUTRA_EMPRESA`, `AMBIGUO`, `NAO_CADASTRADO` e
-`EMPRESA_NAO_MAPEADA`.
+`CADASTRADO_SEM_EMPRESA`, `AMBIGUO`, `NAO_CADASTRADO` e
+`EMPRESA_NAO_MAPEADA`. Matrícula existente em outra empresa conta como
+`CADASTRADO`.
+
+O filtro **Somente com ponto nos últimos 30 dias** usa as marcações da Exata e
+mostra apenas funcionários que tiveram ponto no período, com a data do último
+ponto. Funcionários sem empresa local e sem ponto recente ficam fora da lista.
 
 A criação automática de funcionários ausentes é **opt-in**:
 `empresas_config.espelhar_funcionarios` nasce `0` e pode ser ligada no checkbox da tela.

@@ -1,0 +1,302 @@
+<div class="sem-cadastro-container">
+  <div class="page-header">
+    <div class="header-content">
+      <h1>
+        <lucide-icon name="alert-triangle" [size]="24"></lucide-icon>
+        Marcações sem cadastro
+      </h1>
+      <p>
+        Pontos que chegaram ao sistema com uma matrícula que não existe no cadastro de
+        colaboradores. Enquanto não forem vinculados, esses pontos não aparecem no painel
+        nem nos relatórios.
+      </p>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-outline" (click)="exportarCsv()" [disabled]="exportando()">
+        <lucide-icon name="download" [size]="16"></lucide-icon>
+        {{ exportando() ? 'Exportando...' : 'Exportar CSV' }}
+      </button>
+      <button class="btn btn-primary" (click)="aplicarFiltros()" [disabled]="carregando()">
+        <lucide-icon name="refresh-cw" [size]="16" [class.spin]="carregando()"></lucide-icon>
+        Atualizar
+      </button>
+    </div>
+  </div>
+
+  <div class="filter-card">
+    <div class="filter-grid">
+      <div class="filter-item">
+        <label for="dataInicio">Data início</label>
+        <input
+          id="dataInicio"
+          type="date"
+          class="filter-input"
+          [value]="dataInicio()"
+          (change)="dataInicio.set($any($event.target).value)"
+          (keyup.enter)="aplicarFiltros()"
+        />
+      </div>
+      <div class="filter-item">
+        <label for="dataFim">Data fim</label>
+        <input
+          id="dataFim"
+          type="date"
+          class="filter-input"
+          [value]="dataFim()"
+          (change)="dataFim.set($any($event.target).value)"
+          (keyup.enter)="aplicarFiltros()"
+        />
+      </div>
+      <div class="filter-item">
+        <label for="provedor">Provedor</label>
+        <select
+          id="provedor"
+          class="filter-input"
+          [value]="provedor()"
+          (change)="provedor.set($any($event.target).value); aplicarFiltros()"
+        >
+          @for (opcao of provedores; track opcao.valor) {
+            <option [value]="opcao.valor">{{ opcao.label }}</option>
+          }
+        </select>
+      </div>
+      <div class="filter-item filter-busca">
+        <label for="busca">Matrícula, CPF ou PIS</label>
+        <div class="busca-wrapper">
+          <lucide-icon name="search" [size]="16"></lucide-icon>
+          <input
+            id="busca"
+            type="text"
+            class="filter-input"
+            placeholder="Buscar..."
+            [value]="busca()"
+            (input)="busca.set($any($event.target).value)"
+            (keyup.enter)="aplicarFiltros()"
+          />
+        </div>
+      </div>
+      <div class="filter-actions">
+        <button class="btn btn-outline" (click)="limparFiltros()" [disabled]="carregando()">
+          Limpar
+        </button>
+        <button class="btn btn-primary" (click)="aplicarFiltros()" [disabled]="carregando()">
+          <lucide-icon name="search" [size]="16"></lucide-icon>
+          Filtrar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  @if (erro()) {
+    <div class="alert alert-danger">
+      <lucide-icon name="alert-circle" [size]="18"></lucide-icon>
+      <span>{{ erro() }}</span>
+    </div>
+  }
+
+  @if (resultado(); as resultado) {
+    <div class="resumo-chips">
+      <span class="chip chip-warning">
+        <strong>{{ resultado.resumo.total_matriculas }}</strong>
+        matrícula(s) sem cadastro
+      </span>
+      <span class="chip">
+        <strong>{{ resultado.resumo.total_marcacoes }}</strong>
+        marcação(ões)
+      </span>
+      <span class="chip">
+        Período: {{ formatarDataHora(resultado.periodo.dataInicio) }} a
+        {{ formatarDataHora(resultado.periodo.dataFim) }}
+      </span>
+      @for (provedor of resultado.resumo.por_provedor | keyvalue; track provedor.key) {
+        <span class="chip">
+          {{ labelProvedor(provedor.key) }}: <strong>{{ provedor.value }}</strong>
+        </span>
+      }
+    </div>
+
+    <div class="table-container">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Matrícula</th>
+            <th>Funcionário</th>
+            <th>Sugestão de cadastro</th>
+            <th>Marcações</th>
+            <th>Primeiro ponto</th>
+            <th>Último ponto</th>
+            <th>Provedor / REP</th>
+            <th class="acoes-col">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of resultado.itens; track item.matricula) {
+            <tr>
+              <td><strong class="matricula">{{ item.matricula }}</strong></td>
+              <td>
+                @if (item.nome_exata) {
+                  <div class="nome">{{ item.nome_exata }}</div>
+                } @else {
+                  <span class="texto-suave">Não encontrado na Exata</span>
+                }
+                <div class="texto-suave pequeno">
+                  @if (item.cpf) { CPF {{ item.cpf }} }
+                  @if (item.cpf && item.pis) { · }
+                  @if (item.pis) { PIS {{ item.pis }} }
+                </div>
+              </td>
+              <td>
+                @if (item.sugestao; as sugestao) {
+                  <div class="sugestao">
+                    <lucide-icon name="user-check" [size]="14"></lucide-icon>
+                    <strong>{{ sugestao.matricula }}</strong> — {{ sugestao.nome }}
+                  </div>
+                  <div class="texto-suave pequeno">
+                    {{ sugestao.empresa || 'Sem empresa' }} · ativo:
+                    {{ sugestao.ativo ? 'Sim' : 'Não' }} · mesmo {{ sugestao.motivo }}
+                  </div>
+                } @else {
+                  <span class="texto-suave">—</span>
+                }
+              </td>
+              <td><span class="badge badge-warning">{{ item.total }}</span></td>
+              <td>{{ formatarDataHora(item.primeiro_ponto) }}</td>
+              <td>{{ formatarDataHora(item.ultimo_ponto) }}</td>
+              <td>
+                <div>{{ provedoresTexto(item) }}</div>
+                <div class="texto-suave pequeno">
+                  {{ item.total_reps }} REP(s) · empresa(s) {{ item.empresasistemas.join(', ') }}
+                </div>
+              </td>
+              <td class="acoes-col">
+                <button class="btn btn-sm btn-outline" (click)="abrirDetalhe(item)">
+                  <lucide-icon name="eye" [size]="14"></lucide-icon>
+                  Ver pontos
+                </button>
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="8">
+                <div class="empty-state">
+                  <lucide-icon name="inbox" [size]="32"></lucide-icon>
+                  <p>Nenhuma marcação sem cadastro no período selecionado.</p>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <app-pagination
+      [totalItems]="resultado.paginacao.total"
+      [itemsPerPage]="resultado.paginacao.porPagina"
+      [currentPage]="resultado.paginacao.pagina"
+      (pageChange)="trocarPagina($event)"
+      (itemsPerPageChange)="trocarPorPagina($event)"
+    ></app-pagination>
+  }
+</div>
+
+@if (modalAberto()) {
+  <div class="modal-overlay" (click)="fecharDetalhe()">
+    <div class="modal-detalhe" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div>
+          <h2>Matrícula {{ itemSelecionado()?.matricula }}</h2>
+          <p class="texto-suave">
+            {{ itemSelecionado()?.total }} marcação(ões) no período
+            {{ formatarDataHora(dataInicio()) }} a {{ formatarDataHora(dataFim()) }}
+          </p>
+        </div>
+        <button class="btn-icon" (click)="fecharDetalhe()" aria-label="Fechar">
+          <lucide-icon name="x" [size]="20"></lucide-icon>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        @if (itemSelecionado()?.sugestao; as sugestao) {
+          <div class="sugestao-box">
+            <lucide-icon name="user-check" [size]="18"></lucide-icon>
+            <div class="sugestao-texto">
+              <strong>Sugestão de vínculo</strong>
+              <span>
+                A matrícula <strong>{{ sugestao.matricula }}</strong> ({{ sugestao.nome }})
+                existe no cadastro e tem o mesmo {{ sugestao.motivo }}.
+              </span>
+            </div>
+            <button class="btn btn-sm btn-outline" (click)="usarSugestao()">
+              Usar sugestão
+            </button>
+          </div>
+        }
+
+        <div class="reatribuir-box">
+          <div class="campo-destino">
+            <label for="matriculaDestino">Reatribuir para a matrícula</label>
+            <input
+              id="matriculaDestino"
+              type="text"
+              class="filter-input"
+              placeholder="Ex.: 14000139"
+              [value]="matriculaDestino()"
+              (input)="matriculaDestino.set($any($event.target).value)"
+            />
+          </div>
+          <button class="btn btn-primary" (click)="reatribuir()" [disabled]="reatribuindo()">
+            <lucide-icon name="link" [size]="16"></lucide-icon>
+            {{ reatribuindo() ? 'Reatribuindo...' : 'Reatribuir marcações' }}
+          </button>
+        </div>
+
+        <div class="table-container pontos-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Data / hora</th>
+                <th>NSR</th>
+                <th>REP</th>
+                <th>Empresa</th>
+                <th>Coletado em</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              @if (carregandoPontos()) {
+                <tr>
+                  <td colspan="6">
+                    <div class="empty-state">
+                      <lucide-icon name="loader-circle" [size]="28" class="spin"></lucide-icon>
+                      <p>Carregando marcações...</p>
+                    </div>
+                  </td>
+                </tr>
+              } @else {
+                @for (ponto of pontos(); track ponto.id) {
+                  <tr>
+                    <td>{{ formatarDataHora(ponto.data_marcacao) }}</td>
+                    <td>{{ ponto.nsr }}</td>
+                    <td>{{ ponto.reppid }}</td>
+                    <td>{{ ponto.empresasistema }}</td>
+                    <td>{{ formatarDataHora(ponto.data_hora_coleta) }}</td>
+                    <td>{{ ponto.status_exportacao || '—' }}</td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="6">
+                      <div class="empty-state">
+                        <lucide-icon name="inbox" [size]="28"></lucide-icon>
+                        <p>Nenhuma marcação encontrada para esta matrícula no período.</p>
+                      </div>
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+}

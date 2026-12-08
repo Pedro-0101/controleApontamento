@@ -175,6 +175,7 @@ export class EmpresasConfig implements OnInit {
   exataCoberturaSituacao = signal<ExataSituacaoCobertura | ''>('');
   exataCoberturaEmpresaId = signal('');
   exataCoberturaBusca = signal('');
+  exataCoberturaSomenteComPonto = signal(false);
   exataCoberturaPagina = signal(1);
   exataCoberturaPorPagina = 50;
   showCoberturaModal = signal(false);
@@ -369,7 +370,6 @@ export class EmpresasConfig implements OnInit {
   readonly situacoesCoberturaExata: ExataSituacaoCobertura[] = [
     'CADASTRADO',
     'CADASTRADO_SEM_EMPRESA',
-    'OUTRA_EMPRESA',
     'AMBIGUO',
     'NAO_CADASTRADO',
     'EMPRESA_NAO_MAPEADA',
@@ -385,6 +385,7 @@ export class EmpresasConfig implements OnInit {
         empresasExataIds: Number.isFinite(empresaId) && empresaId > 0 ? [empresaId] : undefined,
         situacao: this.exataCoberturaSituacao(),
         busca: this.exataCoberturaBusca().trim(),
+        comPontoDias: this.exataCoberturaSomenteComPonto() ? 30 : undefined,
         pagina,
         porPagina: this.exataCoberturaPorPagina,
       });
@@ -408,6 +409,11 @@ export class EmpresasConfig implements OnInit {
     this.carregarCoberturaExata(1);
   }
 
+  alternarFiltroPontoCobertura(ativo: boolean) {
+    this.exataCoberturaSomenteComPonto.set(ativo);
+    this.carregarCoberturaExata(1);
+  }
+
   paginaAnteriorCoberturaExata() {
     const pagina = this.exataCoberturaPagina();
     if (pagina > 1) this.carregarCoberturaExata(pagina - 1);
@@ -426,6 +432,7 @@ export class EmpresasConfig implements OnInit {
         empresasExataIds: Number.isFinite(empresaId) && empresaId > 0 ? [empresaId] : undefined,
         situacao: this.exataCoberturaSituacao(),
         busca: this.exataCoberturaBusca().trim(),
+        comPontoDias: this.exataCoberturaSomenteComPonto() ? 30 : undefined,
       });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -442,7 +449,6 @@ export class EmpresasConfig implements OnInit {
     switch (situacao) {
       case 'CADASTRADO': return 'Cadastrado';
       case 'CADASTRADO_SEM_EMPRESA': return 'Cadastrado sem empresa';
-      case 'OUTRA_EMPRESA': return 'Outra empresa';
       case 'AMBIGUO': return 'Ambíguo';
       case 'NAO_CADASTRADO': return 'Não cadastrado';
       case 'EMPRESA_NAO_MAPEADA': return 'Empresa não mapeada';

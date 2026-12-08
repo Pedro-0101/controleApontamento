@@ -46,11 +46,11 @@ test('classifica como CADASTRADO quando a matrícula está na mesma empresa', ()
   assert.equal(resultado.cadastro_local.id, 10);
 });
 
-test('classifica como OUTRA_EMPRESA quando a matrícula está em outra empresa', () => {
+test('considera CADASTRADO quando a matrícula está em outra empresa', () => {
   const resultado = classificarCoberturaFuncionario(funcionario(), EMPRESA, [
     local({ empresa_id: 9, empresa: 'OUTRA EMPRESA' }),
   ]);
-  assert.equal(resultado.situacao_cadastro, 'OUTRA_EMPRESA');
+  assert.equal(resultado.situacao_cadastro, 'CADASTRADO');
 });
 
 test('classifica como CADASTRADO_SEM_EMPRESA quando empresa_id é nulo', () => {
@@ -127,7 +127,6 @@ test('CSV de cobertura inclui cabeçalho, linhas e resumo', () => {
       porSituacao: {
         CADASTRADO: 1,
         CADASTRADO_SEM_EMPRESA: 0,
-        OUTRA_EMPRESA: 0,
         AMBIGUO: 0,
         NAO_CADASTRADO: 0,
         EMPRESA_NAO_MAPEADA: 0,

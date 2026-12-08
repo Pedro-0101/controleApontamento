@@ -1,6 +1,9 @@
 # Plano — Deixar claro quais funcionários a ExataWeb retorna e quais não estão no cadastro local
 
 > **Status:** Fases 1 e 2 implementadas; Fase 3 parcial (edição/cadastro pela cobertura)
+> **Atualização (27/11/2026):** a situação `OUTRA_EMPRESA` foi removida. Matrícula
+> encontrada em outra empresa conta como `CADASTRADO`, pois divergência de empresa
+> não é tratada como pendência.
 > **Criado em:** 27/11/2026
 > **Escopo:** diagnóstico somente leitura + plano de implementação
 > **Arquivos-chave:** `backend/exata-sync.js`, `backend/exata-schema.js`, `backend/server.js`,

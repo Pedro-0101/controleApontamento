@@ -323,6 +323,41 @@ test('com baixa desligada apenas importa e mantém os pontos pendentes na Exata'
   assert.equal(pool.state.marcacoes.size, 2);
 });
 
+test('incremental reconsulta dias anteriores para importar pontos exportados com atraso', async () => {
+  // Ponto de 09/11 que só foi exportado pela Exata depois que o estado do
+  // incremental já havia avançado para 11/11.
+  const pontoAtrasado = {
+    empresa: 7,
+    nsr: 1003,
+    reppid: 12,
+    data: '09/11/2026',
+    hora: '19:49',
+    matricula: '000123',
+    status: 'S',
+  };
+
+  const pool = createFakePool();
+  pool.state.estados.set('1:7', {
+    empresa_config_id: 1,
+    empresasistema: 7,
+    ultima_data: '2026-11-11',
+    ultimo_nsr: 1002,
+    ultimo_reppid: 12,
+  });
+  const exataApi = createFakeExataApi({ pontos: [...PONTOS, pontoAtrasado] });
+  const sync = createExataSync({ pool, exataApi });
+
+  const resultado = await sync.sincronizarPontos({ modo: 'incremental', baixarPontos: false });
+
+  assert.equal(resultado.success, true);
+  assert.equal(resultado.inseridos, 3);
+  assert.equal(pool.state.marcacoes.size, 3);
+  assert.ok(
+    [...pool.state.marcacoes.values()].some((marcacao) => Number(marcacao.nsr) === 1003),
+    'ponto exportado com atraso deve ser importado'
+  );
+});
+
 test('logs de sincronização têm contexto e contadores sem credenciais', async () => {
   const { sync } = setup();
   const linhas = [];

@@ -87,9 +87,13 @@ exposta em:
 GET /api/sincronizacao/exata/funcionarios/cobertura
 ```
 
-Situações: `CADASTRADO`, `CADASTRADO_SEM_EMPRESA`, `OUTRA_EMPRESA`, `AMBIGUO`,
+Situações: `CADASTRADO`, `CADASTRADO_SEM_EMPRESA`, `AMBIGUO`,
 `NAO_CADASTRADO` e `EMPRESA_NAO_MAPEADA`. Alertas: inativo local, nome
 divergente, matrícula duplicada, empresa local nula e espelho automático.
+Matrícula encontrada em outra empresa conta como `CADASTRADO` (empresa divergente
+não é tratada como pendência).
+O parâmetro `comPontoDias=30` limita a lista a quem tem marcação da Exata nos
+últimos 30 dias; cada item traz `pontos_recentes` e `ultimo_ponto`.
 
 A coluna `qrcod_2023.origem_exata` identifica linhas criadas pela integração.
 A criação automática é controlada por `empresas_config.espelhar_funcionarios`

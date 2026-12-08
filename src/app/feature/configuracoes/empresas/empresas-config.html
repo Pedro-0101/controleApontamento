@@ -410,9 +410,6 @@
                         @if (cobertura.nao_cadastrado > 0) {
                           <span class="texto-alerta d-block">{{ cobertura.nao_cadastrado }} sem cadastro local</span>
                         }
-                        @if (cobertura.outra_empresa > 0) {
-                          <span class="texto-alerta d-block">{{ cobertura.outra_empresa }} em outra empresa</span>
-                        }
                       }
                     </td>
                     <td>
@@ -521,6 +518,12 @@
                 (input)="exataCoberturaBusca.set($any($event.target).value)"
                 (keyup.enter)="buscarCoberturaExata()" />
             </label>
+            <label class="check-filtro">
+              <input type="checkbox"
+                [checked]="exataCoberturaSomenteComPonto()"
+                (change)="alternarFiltroPontoCobertura($any($event.target).checked)" />
+              <span>Somente com ponto nos últimos 30 dias</span>
+            </label>
             <button class="btn btn-primary" (click)="buscarCoberturaExata()"
               [disabled]="isCarregandoCoberturaExata()">
               <lucide-icon name="search" [size]="16"></lucide-icon>
@@ -537,16 +540,14 @@
 
           @if (exataCobertura(); as cobertura) {
             <div class="resumo-strip">
+              @if (exataCoberturaSomenteComPonto()) {
+                <span><strong>Filtro:</strong> com ponto nos últimos 30 dias</span>
+              }
               <span><strong>{{ cobertura.resumo.total }}</strong> na API</span>
               <span><strong>{{ cobertura.resumo.porSituacao.CADASTRADO }}</strong> cadastrado(s)</span>
               @if (cobertura.resumo.porSituacao.NAO_CADASTRADO > 0) {
                 <span class="texto-alerta">
                   <strong>{{ cobertura.resumo.porSituacao.NAO_CADASTRADO }}</strong> não cadastrado(s)
-                </span>
-              }
-              @if (cobertura.resumo.porSituacao.OUTRA_EMPRESA > 0) {
-                <span class="texto-alerta">
-                  <strong>{{ cobertura.resumo.porSituacao.OUTRA_EMPRESA }}</strong> em outra empresa
                 </span>
               }
               @if (cobertura.resumo.porSituacao.CADASTRADO_SEM_EMPRESA > 0) {
@@ -594,6 +595,7 @@
                       <th>Empresa Exata</th>
                       <th>Empresa local</th>
                       <th>Situação</th>
+                      <th>Último ponto</th>
                       <th>Alertas</th>
                       <th>Ações</th>
                     </tr>
@@ -618,6 +620,14 @@
                           <span class="badge" [class]="'badge ' + classeSituacaoCobertura(item.situacao_cadastro)">
                             {{ labelSituacaoCobertura(item.situacao_cadastro) }}
                           </span>
+                        </td>
+                        <td>
+                          @if (item.ultimo_ponto) {
+                            {{ item.ultimo_ponto | date:'dd/MM/yyyy HH:mm' }}
+                            <span class="texto-suave d-block">{{ item.pontos_recentes }} ponto(s) em 30d</span>
+                          } @else {
+                            <span class="texto-suave">Sem ponto em 30d</span>
+                          }
                         </td>
                         <td>
                           @if (item.alertas.length === 0) {

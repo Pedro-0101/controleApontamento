@@ -9,6 +9,8 @@
  *   node scripts/exata-cobertura.js
  *   node scripts/exata-cobertura.js --situacao NAO_CADASTRADO
  *   node scripts/exata-cobertura.js --empresa 1 --busca silva
+ *   node scripts/exata-cobertura.js --com-ponto
+ *   node scripts/exata-cobertura.js --dias-ponto 30
  *   node scripts/exata-cobertura.js --csv > cobertura.csv
  *   node scripts/exata-cobertura.js --json
  */
@@ -25,11 +27,14 @@ try {
 const { createExataSync, gerarCsvCoberturaFuncionarios } = require('../exata-sync');
 
 function lerArgumentos(argv = []) {
-  const args = { csv: false, json: false, situacao: '', empresa: '', busca: '' };
+  const args = { csv: false, json: false, situacao: '', empresa: '', busca: '', comPontoDias: 0 };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--csv') args.csv = true;
     else if (arg === '--json') args.json = true;
+    else if (arg === '--com-ponto') args.comPontoDias = 30;
+    else if (arg === '--dias-ponto') args.comPontoDias = Number(argv[++i]) || 0;
+    else if (arg.startsWith('--dias-ponto=')) args.comPontoDias = Number(arg.slice('--dias-ponto='.length)) || 0;
     else if (arg === '--situacao') args.situacao = argv[++i] || '';
     else if (arg.startsWith('--situacao=')) args.situacao = arg.slice('--situacao='.length);
     else if (arg === '--empresa') args.empresa = argv[++i] || '';
@@ -84,6 +89,7 @@ async function main() {
       empresasExataIds: Number.isFinite(empresaId) && empresaId > 0 ? [empresaId] : undefined,
       situacao: args.situacao,
       busca: args.busca,
+      comPontoDias: args.comPontoDias,
       semPaginacao: true,
     });
 

@@ -70,6 +70,7 @@ export class Sidebar implements OnInit {
       { label: 'Relatórios',        route: '/relatorios',                 icon: 'file-text'      },
       { label: 'Relatórios Consolidados', route: '/relatorios-consolidados', icon: 'bar-chart-3' },
       { label: 'Faltas',            route: '/faltas',                     icon: 'calendar-x'     },
+      { label: 'Pontos sem cadastro', route: '/marcacoes-sem-cadastro',    icon: 'alert-triangle' },
       { label: 'Relatórios Agendados', route: '/relatorios-agendados',     icon: 'send'           },
       { label: 'Eventos',           route: '/eventos',                    icon: 'calendar'       },
       { label: 'Auditoria',         route: '/auditoria',                  icon: 'shield-check'   },

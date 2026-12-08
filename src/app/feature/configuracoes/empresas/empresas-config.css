@@ -146,6 +146,16 @@
   line-height: 1.4;
 }
 
+.check-filtro {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--color-gray-600, #4b5563);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
 /* ── Subseções recolhíveis ────────────────────────────────────────────── */
 
 .subcard {

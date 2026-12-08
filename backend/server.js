@@ -15,6 +15,8 @@ const { createPontoWebhooks } = require('./ponto-webhooks');
 const { createExataApi } = require('./exata-api');
 const { createExataSync } = require('./exata-sync');
 const { consultarMarcacoesLocais, toMarcacaoDto } = require('./marcacoes-locais');
+const marcacoesSemCadastro = require('./marcacoes-sem-cadastro');
+const { ensureMatriculaAliasPontoSchema } = require('./exata-schema');
 
 // Carrega backend/.env (Node 20.12+). Se o arquivo não existir, usa o ambiente do processo.
 try {
@@ -698,6 +700,107 @@ app.post('/api/marcacoes/periodo', async (req, res) => {
   } catch (error) {
     console.error('Erro ao consultar marcações locais:', error);
     res.status(400).json({ success: false, error: error.message || 'Erro ao consultar marcações' });
+  }
+});
+
+// ── Marcações sem cadastro de funcionário ───────────────────────────────────
+// Lista matrículas que possuem marcações no período mas não existem em
+// `qrcod_2023`. É o caso de pontos que "sobem" com matrícula provisória do REP
+// ou que ficaram com a matrícula antiga após uma troca no cadastro da Exata.
+
+// GET /api/marcacoes/sem-cadastro
+// Query: dataInicio, dataFim, provedor, empresasistema, busca, pagina, porPagina, formato=json|csv
+app.get('/api/marcacoes/sem-cadastro', async (req, res) => {
+  try {
+    const formato = String(req.query.formato || '').toLowerCase();
+    const resultado = await marcacoesSemCadastro.listarMarcacoesSemCadastro(pool, {
+      dataInicio: req.query.dataInicio,
+      dataFim: req.query.dataFim,
+      provedor: req.query.provedor,
+      empresasistema: req.query.empresasistema,
+      busca: req.query.busca,
+      pagina: req.query.pagina,
+      porPagina: req.query.porPagina,
+      semPaginacao: formato === 'csv',
+    });
+
+    if (formato === 'csv') {
+      const csv = marcacoesSemCadastro.gerarCsvMarcacoesSemCadastro(resultado);
+      const nome = 'marcacoes-sem-cadastro.csv';
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${nome}"`);
+      return res.send(`\uFEFF${csv}`);
+    }
+
+    res.json({ success: true, ...resultado });
+  } catch (error) {
+    console.error('Erro ao listar marcações sem cadastro:', error);
+    res.status(400).json({
+      success: false,
+      error: error.message || 'Erro ao listar marcações sem cadastro',
+    });
+  }
+});
+
+// GET /api/marcacoes/sem-cadastro/pontos?matricula=...
+// Detalha as marcações individuais de uma matrícula sem cadastro.
+app.get('/api/marcacoes/sem-cadastro/pontos', async (req, res) => {
+  try {
+    const resultado = await marcacoesSemCadastro.listarPontosMatriculaSemCadastro(
+      pool,
+      req.query.matricula,
+      {
+        dataInicio: req.query.dataInicio,
+        dataFim: req.query.dataFim,
+        provedor: req.query.provedor,
+        empresasistema: req.query.empresasistema,
+      }
+    );
+    res.json({ success: true, ...resultado });
+  } catch (error) {
+    console.error('Erro ao detalhar marcações sem cadastro:', error);
+    res.status(400).json({
+      success: false,
+      error: error.message || 'Erro ao detalhar marcações sem cadastro',
+    });
+  }
+});
+
+// POST /api/marcacoes/sem-cadastro/reatribuir
+// Body: { matriculaOrigem, matriculaDestino, dataInicio?, dataFim?, provedor?, empresasistema?, usuario? }
+app.post('/api/marcacoes/sem-cadastro/reatribuir', async (req, res) => {
+  const {
+    matriculaOrigem,
+    matriculaDestino,
+    dataInicio,
+    dataFim,
+    provedor,
+    empresasistema,
+    usuario,
+  } = req.body || {};
+
+  try {
+    if (pool) await ensureMatriculaAliasPontoSchema(pool);
+    const resultado = await marcacoesSemCadastro.reatribuirMarcacoesSemCadastro(pool, {
+      matriculaOrigem,
+      matriculaDestino,
+      dataInicio,
+      dataFim,
+      provedor,
+      empresasistema,
+      usuario,
+    });
+    console.log(
+      `[Marcações sem cadastro] ${resultado.matriculaOrigem} -> ${resultado.matriculaDestino}: ` +
+      `${resultado.atualizadas} marcação(ões) reatribuída(s)`
+    );
+    res.json({ success: true, ...resultado });
+  } catch (error) {
+    console.error('Erro ao reatribuir marcações sem cadastro:', error);
+    res.status(400).json({
+      success: false,
+      error: error.message || 'Erro ao reatribuir marcações sem cadastro',
+    });
   }
 });
 
@@ -2164,6 +2267,7 @@ app.get('/api/sincronizacao/exata/funcionarios/cobertura', async (req, res) => {
       empresasExataIds: ids,
       situacao: req.query.situacao,
       busca: req.query.busca,
+      comPontoDias: req.query.comPontoDias,
       pagina: req.query.pagina,
       porPagina: req.query.porPagina,
       semPaginacao: formato === 'csv',

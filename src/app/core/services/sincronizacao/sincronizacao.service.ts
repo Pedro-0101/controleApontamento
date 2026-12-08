@@ -344,7 +344,6 @@ export interface ExataSyncFuncionariosResultado {
 export type ExataSituacaoCobertura =
   | 'CADASTRADO'
   | 'CADASTRADO_SEM_EMPRESA'
-  | 'OUTRA_EMPRESA'
   | 'AMBIGUO'
   | 'NAO_CADASTRADO'
   | 'EMPRESA_NAO_MAPEADA';
@@ -381,6 +380,8 @@ export interface ExataCoberturaFuncionario {
   matricula: string;
   nome_exata: string | null;
   admissao_exata: string | null;
+  pontos_recentes: number;
+  ultimo_ponto: string | null;
   situacao_cadastro: ExataSituacaoCobertura;
   alertas: ExataAlertaCobertura[];
   cadastro_local: ExataCoberturaCadastroLocal | null;
@@ -396,7 +397,6 @@ export interface ExataCoberturaEmpresaResumo {
   total: number;
   cadastrado: number;
   cadastrado_sem_empresa: number;
-  outra_empresa: number;
   ambiguo: number;
   nao_cadastrado: number;
   empresa_nao_mapeada: number;
@@ -434,6 +434,7 @@ export interface ExecutarExataCoberturaOptions {
   empresasExataIds?: number[];
   situacao?: ExataSituacaoCobertura | '';
   busca?: string;
+  comPontoDias?: number;
   pagina?: number;
   porPagina?: number;
 }
@@ -808,6 +809,7 @@ export class SincronizacaoService {
     }
     if (options.situacao) params['situacao'] = options.situacao;
     if (options.busca) params['busca'] = options.busca;
+    if (options.comPontoDias) params['comPontoDias'] = String(options.comPontoDias);
     if (options.pagina) params['pagina'] = String(options.pagina);
     if (options.porPagina) params['porPagina'] = String(options.porPagina);
     return params;

@@ -20,6 +20,13 @@ const MARCACOES_CHUNK_SIZE = 500;
 const DEFAULT_PONTOS_QTDE = 100;
 const DEFAULT_PONTOS_QTDE_EXPORTADOS = 20000;
 const DEFAULT_INCREMENTAL_DIAS = 30;
+/**
+ * Dias reconsultados antes da última data sincronizada no modo incremental.
+ * A Exata pode exportar com atraso pontos de dias anteriores (por exemplo,
+ * coletados no dia seguinte); sem essa sobreposição, o estado já avançado
+ * faria a sincronização pular o dia e o ponto nunca seria importado.
+ */
+const DEFAULT_INCREMENTAL_OVERLAP_DIAS = 2;
 
 function envPositiveInt(name, fallback) {
   const parsed = Number(process.env[name]);
@@ -76,6 +83,13 @@ function incrementalDiasPadrao() {
   return envPositiveInt('EXATA_INCREMENTAL_DIAS', DEFAULT_INCREMENTAL_DIAS);
 }
 
+/** Sobrepõe dias já sincronizados para capturar exportações tardias. */
+function incrementalOverlapDias() {
+  const valor = Number(process.env.EXATA_INCREMENTAL_OVERLAP_DIAS);
+  if (Number.isFinite(valor) && valor >= 0) return Math.trunc(valor);
+  return DEFAULT_INCREMENTAL_OVERLAP_DIAS;
+}
+
 /** Log operacional sem credenciais: apenas contexto e contadores. */
 const logExata = criarLoggerExata();
 
@@ -102,6 +116,23 @@ function normalizeTexto(value) {
 function matriculaToString(value) {
   if (value === null || value === undefined) return '';
   return String(value).trim();
+}
+
+/**
+ * Aplica aliases de matrícula (origem -> destino) nas linhas de marcação.
+ *
+ * Usado quando uma matrícula provisória/antiga é vinculada manualmente a um
+ * colaborador já cadastrado: as próximas importações passam a gravar os pontos
+ * direto na matrícula correta, sem precisar repetir a correção.
+ */
+function aplicarAliasesMatricula(rows, aliases) {
+  if (!aliases || aliases.size === 0) return rows || [];
+  for (const row of rows || []) {
+    const chave = matriculaToString(row?.matricula);
+    const destino = aliases.get(chave);
+    if (destino) row.matricula = destino;
+  }
+  return rows || [];
 }
 
 function textoOuNull(value) {
@@ -181,6 +212,16 @@ function dataParaIso(value) {
   const texto = textoOuNull(value);
   if (!texto) return null;
   return parseDateOnly(texto) || texto.slice(0, 10);
+}
+
+/** Subtrai dias de uma data AAAA-MM-DD sem conversão de fuso. */
+function subtrairDiasIso(value, dias) {
+  const dataIso = parseDateOnly(value);
+  if (!dataIso) return dataIso;
+  const data = new Date(`${dataIso}T00:00:00Z`);
+  const quantidade = Math.max(0, Math.trunc(Number(dias) || 0));
+  data.setUTCDate(data.getUTCDate() - quantidade);
+  return data.toISOString().slice(0, 10);
 }
 
 function encontrarEmpresaLocal(descricao, empresas) {
@@ -412,7 +453,6 @@ function gerarCsvValidacao(resultado) {
 const SITUACOES_COBERTURA = [
   'CADASTRADO',
   'CADASTRADO_SEM_EMPRESA',
-  'OUTRA_EMPRESA',
   'AMBIGUO',
   'NAO_CADASTRADO',
   'EMPRESA_NAO_MAPEADA',
@@ -507,7 +547,9 @@ function classificarCoberturaFuncionario(funcionario, empresa, linhasLocais = []
     } else if (rows.length === 1) {
       cadastro = rows[0];
       const semEmpresa = cadastro.empresa_id === null || cadastro.empresa_id === undefined;
-      situacao = semEmpresa ? 'CADASTRADO_SEM_EMPRESA' : 'OUTRA_EMPRESA';
+      // Empresa divergente não é tratada como pendência: se a matrícula existe
+      // no cadastro local, o funcionário conta como cadastrado.
+      situacao = semEmpresa ? 'CADASTRADO_SEM_EMPRESA' : 'CADASTRADO';
     } else {
       situacao = 'AMBIGUO';
       cadastro = rows.find((row) => row.empresa_id === null || row.empresa_id === undefined)
@@ -573,6 +615,8 @@ function gerarCsvCoberturaFuncionarios(resultado) {
     'Cargo',
     'Local',
     'Admissão Local',
+    'Pontos recentes',
+    'Último ponto',
     'Alertas',
   ]];
 
@@ -591,6 +635,8 @@ function gerarCsvCoberturaFuncionarios(resultado) {
       local?.cargo || '',
       local?.local || '',
       local?.data_admissao || '',
+      item.pontos_recentes ?? 0,
+      item.ultimo_ponto || '',
       (item.alertas || []).join(', '),
     ]);
   }
@@ -1385,6 +1431,7 @@ function createExataSync({ pool, exataApi }) {
     empresasExataIds,
     situacao,
     busca,
+    comPontoDias = 0,
     pagina = 1,
     porPagina = 50,
     semPaginacao = false,
@@ -1407,6 +1454,10 @@ function createExataSync({ pool, exataApi }) {
     );
 
     const situacaoFiltro = SITUACOES_COBERTURA.includes(situacao) ? situacao : '';
+    const diasPonto = Math.min(
+      Math.max(Math.trunc(Number(comPontoDias) || 0), 0),
+      3650
+    );
     const paginaNum = Math.max(1, Math.trunc(Number(pagina) || 1));
     const porPaginaNum = Math.min(Math.max(Math.trunc(Number(porPagina) || 50), 1), 200);
 
@@ -1444,6 +1495,27 @@ function createExataSync({ pool, exataApi }) {
       [conta.id, sistemas]
     );
 
+    // Pontos recentes por matrícula: alimentam a coluna "último ponto" e o
+    // filtro opcional "somente com ponto nos últimos N dias".
+    const janelaPonto = diasPonto > 0 ? diasPonto : 30;
+    const [pontosRecentes] = await pool.query(
+      `SELECT matricula, COUNT(*) AS total, MAX(data_marcacao) AS ultimo
+         FROM marcacoes_ponto
+        WHERE empresa_config_id = ?
+          AND provedor = 'exata'
+          AND empresasistema IN (?)
+          AND data_marcacao >= DATE_SUB(CURDATE(), INTERVAL ${janelaPonto} DAY)
+        GROUP BY matricula`,
+      [conta.id, sistemas]
+    );
+    const pontosPorMatricula = new Map();
+    for (const ponto of pontosRecentes) {
+      pontosPorMatricula.set(matriculaToString(ponto.matricula), {
+        total: Number(ponto.total) || 0,
+        ultimo: ponto.ultimo || null,
+      });
+    }
+
     const cadastrosPorMatricula = await carregarCadastrosLocaisPorMatricula(
       funcionarios.map((funcionario) => funcionario.matricula)
     );
@@ -1465,6 +1537,7 @@ function createExataSync({ pool, exataApi }) {
         empresa,
         cadastrosPorMatricula.get(matricula) || []
       );
+      const pontos = pontosPorMatricula.get(matricula);
 
       const item = {
         empresa_exata_id: empresa.id,
@@ -1477,28 +1550,13 @@ function createExataSync({ pool, exataApi }) {
         matricula,
         nome_exata: textoOuNull(funcionario.nome),
         admissao_exata: dataParaIso(funcionario.admissao),
+        pontos_recentes: pontos?.total || 0,
+        ultimo_ponto: pontos?.ultimo || null,
         situacao_cadastro: classificacao.situacao_cadastro,
         alertas: classificacao.alertas,
         cadastro_local: classificacao.cadastro_local,
       };
       itens.push(item);
-
-      resumo.total++;
-      resumo.porSituacao[item.situacao_cadastro] =
-        (resumo.porSituacao[item.situacao_cadastro] || 0) + 1;
-      for (const alerta of item.alertas) {
-        resumo.alertas[alerta] = (resumo.alertas[alerta] || 0) + 1;
-      }
-
-      const contagem = contagemPorSistema.get(Number(funcionario.empresasistema));
-      if (contagem) {
-        contagem.total++;
-        const chaveSituacao = item.situacao_cadastro.toLowerCase();
-        contagem[chaveSituacao] = (contagem[chaveSituacao] || 0) + 1;
-        for (const alerta of item.alertas) {
-          contagem[alerta] = (contagem[alerta] || 0) + 1;
-        }
-      }
     }
 
     let filtrados = itens;
@@ -1514,6 +1572,37 @@ function createExataSync({ pool, exataApi }) {
         || (alvo && normalizeTexto(item.nome_exata).includes(alvo))
         || (alvo && normalizeTexto(item.cadastro_local?.nome).includes(alvo))
       ));
+    }
+
+    if (diasPonto > 0) {
+      filtrados = filtrados.filter((item) => item.pontos_recentes > 0);
+    }
+
+    // Resumo e contagem por empresa refletem os filtros ativos: assim a tela
+    // não continua exibindo pendências de quem não interessa no momento.
+    const resumoFiltrado = criarResumoCoberturaVazio();
+    for (const contagem of porEmpresa) {
+      contagem.total = 0;
+      for (const itemSituacao of SITUACOES_COBERTURA) contagem[itemSituacao.toLowerCase()] = 0;
+      for (const itemAlerta of ALERTAS_COBERTURA) contagem[itemAlerta] = 0;
+    }
+    for (const item of filtrados) {
+      resumoFiltrado.total++;
+      resumoFiltrado.porSituacao[item.situacao_cadastro] =
+        (resumoFiltrado.porSituacao[item.situacao_cadastro] || 0) + 1;
+      for (const alerta of item.alertas) {
+        resumoFiltrado.alertas[alerta] = (resumoFiltrado.alertas[alerta] || 0) + 1;
+      }
+
+      const contagem = contagemPorSistema.get(Number(item.empresasistema));
+      if (contagem) {
+        contagem.total++;
+        const chaveSituacao = item.situacao_cadastro.toLowerCase();
+        contagem[chaveSituacao] = (contagem[chaveSituacao] || 0) + 1;
+        for (const alerta of item.alertas) {
+          contagem[alerta] = (contagem[alerta] || 0) + 1;
+        }
+      }
     }
 
     filtrados = [...filtrados].sort((a, b) => {
@@ -1536,9 +1625,9 @@ function createExataSync({ pool, exataApi }) {
       success: true,
       conta: { id: conta.id, nome: conta.nome, ativo: Number(conta.ativo) ? 1 : 0 },
       resumo: {
-        total: resumo.total,
-        porSituacao: resumo.porSituacao,
-        alertas: resumo.alertas,
+        total: resumoFiltrado.total,
+        porSituacao: resumoFiltrado.porSituacao,
+        alertas: resumoFiltrado.alertas,
         porEmpresa,
       },
       funcionarios: funcionariosPagina,
@@ -1626,6 +1715,26 @@ function createExataSync({ pool, exataApi }) {
     return existentes;
   }
 
+  async function carregarAliasesMatricula(contaId, empresasistema) {
+    try {
+      const [rows] = await pool.query(
+        `SELECT matricula_origem, matricula_destino
+           FROM matricula_alias_ponto
+          WHERE empresa_config_id = ? AND empresasistema = ?`,
+        [contaId, empresasistema]
+      );
+      const mapa = new Map();
+      for (const row of rows) {
+        mapa.set(matriculaToString(row.matricula_origem), matriculaToString(row.matricula_destino));
+      }
+      return mapa;
+    } catch (error) {
+      // A tabela é criada por ensureExataSchema; em bases antigas, ignorar.
+      if (error?.code === 'ER_NO_SUCH_TABLE') return new Map();
+      throw error;
+    }
+  }
+
   async function persistirPontosExata(contaId, empresa, itens) {
     const stats = { buscados: 0, inseridos: 0, atualizados: 0, ignorados: 0, total: 0 };
     const unicos = new Map();
@@ -1653,6 +1762,9 @@ function createExataSync({ pool, exataApi }) {
 
     const rows = [...unicos.values()];
     if (rows.length === 0) return { ...stats, rows: [] };
+
+    const aliases = await carregarAliasesMatricula(contaId, empresa.empresasistema);
+    aplicarAliasesMatricula(rows, aliases);
 
     const empresasPorMatricula = await carregarEmpresasPorMatriculaExata(
       rows.map((row) => row.matricula)
@@ -1845,9 +1957,14 @@ function createExataSync({ pool, exataApi }) {
       blocos = splitDiasExata(dataInicio, dataFim);
     } else {
       const estado = await lerEstadoPontosExata(conta.id, empresa.empresasistema);
-      const inicio = dataInicio
+      const referencia = dataInicio
         || dataParaIso(estado?.ultima_data)
         || diasAtrasIso(incrementalDiasPadrao());
+      // Reconsulta uma pequena janela antes da última data sincronizada:
+      // pontos de dias passados podem ser exportados pela Exata com atraso.
+      const inicio = dataInicio
+        ? referencia
+        : subtrairDiasIso(referencia, incrementalOverlapDias());
       const fim = dataFim || hojeIso();
       blocos = splitDiasExata(inicio, fim);
     }
@@ -2896,6 +3013,7 @@ module.exports = {
   parseDateTime,
   encontrarEmpresaLocal,
   matriculaToString,
+  aplicarAliasesMatricula,
   gerarCsvValidacao,
   gerarCsvCoberturaFuncionarios,
   classificarCoberturaFuncionario,
@@ -2903,6 +3021,8 @@ module.exports = {
   ALERTAS_COBERTURA,
   pontosQtdePadrao,
   incrementalDiasPadrao,
+  incrementalOverlapDias,
+  subtrairDiasIso,
   baixarPontosHabilitado,
   espelharFuncionariosHabilitado,
   EVENTOS_LOCAIS,

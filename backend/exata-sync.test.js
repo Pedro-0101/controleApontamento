@@ -221,7 +221,7 @@ test('gera CSV de validação por empresa/dia com resumo e escape', () => {
   assert.match(linhas.at(-1), /^Total geral;;;;3;2;2;1$/);
 });
 
-test('espelho autom�tico come�a desligado e respeita a conta', () => {
+test('espelho automático começa desligado e respeita a conta', () => {
   const anterior = process.env.EXATA_ESPELHAR_FUNCIONARIOS;
   delete process.env.EXATA_ESPELHAR_FUNCIONARIOS;
   try {

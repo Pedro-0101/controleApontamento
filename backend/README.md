@@ -201,11 +201,15 @@ EXATA_API_TIMEOUT_MS=30000
 EXATA_TOKEN_TTL_MS=900000
 EXATA_PONTOS_QTDE=100
 EXATA_INCREMENTAL_DIAS=30
+EXATA_INCREMENTAL_OVERLAP_DIAS=2
 EXATA_BAIXAR_PONTOS=1
 ```
 
 `EXATA_BAIXAR_PONTOS=0` desliga o `baixaponto671`: os pontos são apenas importados
 para o painel/relatórios e continuam pendentes na Exata.
+
+`EXATA_INCREMENTAL_OVERLAP_DIAS` (padrão 2) reconsulta os dias anteriores à última data
+sincronizada para capturar pontos que a Exata exporta com atraso.
 
 Nenhuma credencial é enviada ao frontend nem registrada em log.
 

@@ -220,8 +220,22 @@ async function ensureMarcacaoSyncEstadoExataSchema(pool) {
   `);
 }
 
-async function ensureStatusFuncionarioExataSchema(pool) {
+async function ensureMatriculaAliasPontoSchema(pool) {
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS matricula_alias_ponto (
+      id                  INT AUTO_INCREMENT PRIMARY KEY,
+      empresa_config_id   INT NOT NULL,
+      empresasistema      INT NOT NULL,
+      matricula_origem    VARCHAR(50) NOT NULL,
+      matricula_destino   VARCHAR(50) NOT NULL,
+      criado_por          VARCHAR(150) NULL,
+      criado_em           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uk_matricula_alias_ponto (empresa_config_id, empresasistema, matricula_origem)
+    )
+  `);
+}
+
+async function ensureStatusFuncionarioExataSchema(pool) {  await pool.query(`
     CREATE TABLE IF NOT EXISTS status_funcionario_exata (
       id                  INT AUTO_INCREMENT PRIMARY KEY,
       empresa_config_id   INT NOT NULL,
@@ -279,6 +293,7 @@ async function ensureExataSchema(pool) {
   await ensureFuncionarioExataSchema(pool);
   await ensureMarcacoesPontoSchema(pool);
   await ensureMarcacaoSyncEstadoExataSchema(pool);
+  await ensureMatriculaAliasPontoSchema(pool);
   await ensureStatusFuncionarioExataSchema(pool);
   await ensureEventoFuncionarioExataSchema(pool);
 }
@@ -291,6 +306,7 @@ module.exports = {
   ensureFuncionarioExataSchema,
   ensureMarcacoesPontoSchema,
   ensureMarcacaoSyncEstadoExataSchema,
+  ensureMatriculaAliasPontoSchema,
   ensureStatusFuncionarioExataSchema,
   ensureEventoFuncionarioExataSchema,
   addColumnIfMissing,

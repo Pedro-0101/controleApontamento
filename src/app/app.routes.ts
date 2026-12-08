@@ -34,6 +34,11 @@ export const routes: Routes = [
     canActivate: [authGuardGuard]
   },
   {
+    path: "marcacoes-sem-cadastro",
+    loadComponent: () => import('./feature/marcacoes-sem-cadastro/marcacoes-sem-cadastro').then(m => m.MarcacoesSemCadastro),
+    canActivate: [authGuardGuard]
+  },
+  {
     path: "relatorios-agendados",
     loadComponent: () => import('./feature/relatorios-agendados/relatorios-agendados').then(m => m.RelatoriosAgendados),
     canActivate: [authGuardGuard]
