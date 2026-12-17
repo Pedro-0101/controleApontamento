@@ -1568,6 +1568,49 @@ app.get('/api/audit-logs', async (req, res) => {
   }
 });
 
+// Ações de usuários por dia de referência (usado no filtro de usuário dos relatórios).
+// Diferente de /api/audit-logs, filtra pela data do dia afetado (data_marcacao), não
+// pelo momento em que a ação foi registrada, e não aplica o limite de 500 linhas.
+app.post('/api/relatorios/acoes-usuario', async (req, res) => {
+  const { dataInicio, dataFim, usuarios } = req.body || {};
+
+  if (!dataInicio || !dataFim) {
+    return res.status(400).json({ success: false, error: 'Informe dataInicio e dataFim' });
+  }
+
+  const userList = (Array.isArray(usuarios) ? usuarios : [usuarios])
+    .map((u) => String(u || '').trim())
+    .filter(Boolean);
+
+  if (userList.length === 0) {
+    return res.json({ success: true, logs: [] });
+  }
+
+  try {
+    const tabelas = ['ponto_manual', 'comentario_dia', 'marcacao_desconsiderada'];
+    const tabelaPlaceholders = tabelas.map(() => '?').join(',');
+    const userPlaceholders = userList.map(() => '?').join(',');
+
+    const [rows] = await pool.query(
+      `SELECT id, usuario, acao, tabela, registro_id, matricula_funcionario,
+              DATE_FORMAT(data_marcacao, '%Y-%m-%d') AS data_marcacao,
+              dados_antigos, dados_novos,
+              DATE_FORMAT(timestamp, '%Y-%m-%d %H:%i:%s') AS timestamp
+       FROM audit_log
+       WHERE tabela IN (${tabelaPlaceholders})
+         AND data_marcacao BETWEEN ? AND ?
+         AND usuario IN (${userPlaceholders})
+       ORDER BY timestamp ASC, id ASC`,
+      [...tabelas, dataInicio, dataFim, ...userList]
+    );
+
+    res.json({ success: true, logs: rows });
+  } catch (error) {
+    console.error('Erro ao buscar ações por usuário:', error);
+    res.status(500).json({ success: false, error: 'Erro ao buscar ações por usuário' });
+  }
+});
+
 // --- Rotas de Eventos (Status Fixos) ---
 
 // Rota para salvar um novo evento (afastamento, férias, etc)

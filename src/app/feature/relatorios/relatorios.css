@@ -277,6 +277,84 @@
   margin-left: 2px;
 }
 
+/* ── Ações do usuário (filtro de auditoria) ─────────── */
+
+.acoes-usuario-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 220px;
+}
+
+.acao-usuario-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: var(--border-radius-sm);
+  background: #eff6ff;
+  border-left: 3px solid #2563eb;
+  font-size: 0.78rem;
+  color: #1e3a8a;
+  line-height: 1.3;
+}
+
+.acao-usuario-autor {
+  font-weight: 700;
+}
+
+.acao-usuario-desc {
+  flex: 1 1 auto;
+}
+
+.acao-usuario-tempo {
+  color: #6b7280;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Agrupamento por data (relatório de ações por usuário) ── */
+
+.usuario-data-grupo {
+  margin-bottom: var(--spacing-xl);
+}
+
+.usuario-data-grupo:last-child {
+  margin-bottom: 0;
+}
+
+.usuario-data-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  padding: 10px 14px;
+  margin-bottom: var(--spacing-md);
+  background: #eff6ff;
+  border-left: 4px solid #2563eb;
+  border-radius: var(--border-radius-md);
+}
+
+.usuario-data-titulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #1e3a8a;
+}
+
+.usuario-data-titulo h3 {
+  margin: 0;
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+
+.usuario-data-count {
+  font-size: var(--font-size-sm);
+  color: #1d4ed8;
+  white-space: nowrap;
+}
+
 .report-legend {
   margin-top: var(--spacing-xl);
   padding: var(--spacing-lg);

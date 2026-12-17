@@ -18,11 +18,15 @@
       <lucide-icon name="calendar-x" [size]="16"></lucide-icon>
       Faltas Confirmadas
     </button>
+    <button class="tipo-tab" [class.ativo]="tipoRelatorio() === 'usuario'" (click)="tipoRelatorio.set('usuario'); limparFiltros()">
+      <lucide-icon name="history" [size]="16"></lucide-icon>
+      Ações por Usuário
+    </button>
   </div>
 
   <!-- Filters Section -->
   <div class="filters-card">
-    <h2>{{ tipoRelatorio() === 'vr' ? 'Filtros — Não Aptos para VR' : (tipoRelatorio() === 'faltas' ? 'Filtros — Faltas Confirmadas' : 'Filtros do Relatório') }}</h2>
+    <h2>{{ tipoRelatorio() === 'vr' ? 'Filtros — Não Aptos para VR' : (tipoRelatorio() === 'faltas' ? 'Filtros — Faltas Confirmadas' : (tipoRelatorio() === 'usuario' ? 'Filtros — Ações por Usuário' : 'Filtros do Relatório')) }}</h2>
 
     <div class="filter-grid">
       <!-- Date Range -->
@@ -80,6 +84,21 @@
           (selectionChange)="onEmployeeSelectionChange($event)"
         />
       </div>
+
+      <!-- User Filter (somente relatório de ações por usuário) -->
+      @if (tipoRelatorio() === 'usuario') {
+        <div class="form-group">
+          <label>Usuário *</label>
+          <app-multi-select-dropdown
+            [options]="users()"
+            [initialValue]="selectedUsers()"
+            [placeholder]="'Selecione os usuários...'"
+            [searchPlaceholder]="'Buscar usuário...'"
+            (selectionChange)="onUserSelectionChange($event)"
+          />
+          <small class="form-hint">Exibe os dias em que o usuário inseriu/alterou pontos ou comentários, agrupados por data</small>
+        </div>
+      }
 
       <!-- Status Filter -->
       <div class="form-group">
@@ -185,6 +204,20 @@
           Exportar Excel
         </button>
         <button class="btn btn-outline" (click)="exportarFaltasPDF()">
+          <lucide-icon name="file-code" [size]="16"></lucide-icon>
+          Exportar PDF
+        </button>
+      }
+      @if (hasGenerated() && tipoRelatorio() === 'usuario' && marcacoesPorDia().length > 0) {
+        <button class="btn btn-outline" (click)="exportarCSV()">
+          <lucide-icon name="download" [size]="16"></lucide-icon>
+          Exportar CSV
+        </button>
+        <button class="btn btn-outline" (click)="exportarExcel()">
+          <lucide-icon name="file-spreadsheet" [size]="16"></lucide-icon>
+          Exportar Excel
+        </button>
+        <button class="btn btn-outline" (click)="exportarUsuarioPDF()">
           <lucide-icon name="file-code" [size]="16"></lucide-icon>
           Exportar PDF
         </button>
@@ -363,6 +396,127 @@
           </div>
         }
 
+      } @else if (tipoRelatorio() === 'usuario') {
+
+        <!-- ── Resultados Ações por Usuário (agrupados por data) ── -->
+        <div class="summary-section">
+          <div class="summary-item">
+            <lucide-icon name="calendar" [size]="20"></lucide-icon>
+            <div>
+              <span class="summary-label">Período</span>
+              <span class="summary-value">{{ formatDateToDDMMYYYY(dataInicio()) }} a {{ formatDateToDDMMYYYY(dataFim()) }}</span>
+            </div>
+          </div>
+          <div class="summary-item">
+            <lucide-icon name="user-check" [size]="20"></lucide-icon>
+            <div>
+              <span class="summary-label">Usuário(s)</span>
+              <span class="summary-value">{{ selectedUsers().join(', ') }}</span>
+            </div>
+          </div>
+          <div class="summary-item">
+            <lucide-icon name="calendar" [size]="20"></lucide-icon>
+            <div>
+              <span class="summary-label">Dias com ações</span>
+              <span class="summary-value">{{ diasAgrupadosUsuario().length }}</span>
+            </div>
+          </div>
+          <div class="summary-item">
+            <lucide-icon name="activity" [size]="20"></lucide-icon>
+            <div>
+              <span class="summary-label">Ações registradas</span>
+              <span class="summary-value">{{ acoesUsuario().length }}</span>
+            </div>
+          </div>
+          <div class="summary-item">
+            <lucide-icon name="clock" [size]="20"></lucide-icon>
+            <div>
+              <span class="summary-label">Total de Marcações</span>
+              <span class="summary-value">{{ totalMarcacoesFiltradas }}</span>
+            </div>
+          </div>
+        </div>
+
+        @if (marcacoesPorDia().length === 0) {
+          <div class="empty-state">
+            <lucide-icon name="inbox" [size]="48"></lucide-icon>
+            <h3>Nenhuma ação encontrada</h3>
+            <p>Não há pontos ou comentários registrados por {{ selectedUsers().join(', ') }} no período selecionado.</p>
+          </div>
+        } @else {
+          @for (grupo of diasAgrupadosUsuario(); track grupo.dataIso) {
+            <div class="usuario-data-grupo">
+              <div class="usuario-data-header">
+                <div class="usuario-data-titulo">
+                  <lucide-icon name="calendar" [size]="16"></lucide-icon>
+                  <h3>{{ grupo.dataFormatada }} - {{ grupo.diaSemana }}</h3>
+                </div>
+                <span class="usuario-data-count">{{ grupo.dias.length }} funcionário{{ grupo.dias.length !== 1 ? 's' : '' }}</span>
+              </div>
+
+              <div class="table-container">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Matrícula</th>
+                      <th>Nome</th>
+                      <th>Cargo</th>
+                      <th>Local</th>
+                      <th>Marcações</th>
+                      <th>Horas</th>
+                      <th>Status</th>
+                      <th>Ações do Usuário</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (dia of grupo.dias; track dia.matricula + dia.data) {
+                      <tr>
+                        <td>{{ dia.matricula }}</td>
+                        <td>{{ dia.nome | titleCaseCustom }}</td>
+                        <td>{{ dia.cargo | titleCaseCustom }}</td>
+                        <td>{{ dia.local | titleCaseCustom }}</td>
+                        <td>
+                          <div class="marcacoes-list">
+                            @for (m of dia.marcacoes; track m.id || $index) {
+                              <span class="badge badge-hora"
+                                [class.badge-manual]="m.numSerieRelogio === 'MANUAL'"
+                                [class.badge-desconsiderado]="m.desconsiderado">
+                                {{ formatDateTime(m.dataMarcacao).split(' ')[1] }}
+                                @if (m.numSerieRelogio === 'MANUAL') {
+                                  <span class="manual-indicator">*</span>
+                                }
+                              </span>
+                            }
+                          </div>
+                        </td>
+                        <td>{{ dia.getHorasTrabalhadas() }}</td>
+                        <td>
+                          <span class="badge" [ngClass]="'status-' + getStatusRelatorio(dia, dia.matricula)">
+                            {{ getStatusRelatorio(dia, dia.matricula) === '--' ? '--' : (getStatusRelatorio(dia, dia.matricula) | titleCaseCustom) }}
+                          </span>
+                        </td>
+                        <td>
+                          <div class="acoes-usuario-list">
+                            @for (acao of getAcoesDoDia(dia); track acao.id + '-' + acao.tabela + '-' + acao.data + '-' + $index) {
+                              <div class="acao-usuario-item">
+                                <span class="acao-usuario-autor">{{ acao.usuario }}</span>
+                                <span class="acao-usuario-desc">{{ acao.descricao }}</span>
+                                @if (formatarHoraAcao(acao.timestamp)) {
+                                  <span class="acao-usuario-tempo">{{ formatarHoraAcao(acao.timestamp) }}</span>
+                                }
+                              </div>
+                            }
+                          </div>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          }
+        }
+
       } @else if (marcacoesPorDia().length === 0) {
         <div class="empty-state">
           <lucide-icon name="inbox" [size]="48"></lucide-icon>
@@ -395,6 +549,23 @@
               <span class="summary-value">{{ totalMarcacoesFiltradas }}</span>
             </div>
           </div>
+
+          @if (selectedUsers().length > 0) {
+            <div class="summary-item">
+              <lucide-icon name="user-check" [size]="20"></lucide-icon>
+              <div>
+                <span class="summary-label">Usuário(s) filtrado(s)</span>
+                <span class="summary-value">{{ selectedUsers().join(', ') }}</span>
+              </div>
+            </div>
+            <div class="summary-item">
+              <lucide-icon name="activity" [size]="20"></lucide-icon>
+              <div>
+                <span class="summary-label">Ações registradas</span>
+                <span class="summary-value">{{ acoesUsuario().length }}</span>
+              </div>
+            </div>
+          }
         </div>
 
         <!-- Table by Day -->
@@ -409,13 +580,16 @@
                 <th>Marcações</th>
                 <th>Horas</th>
                 <th>Status</th>
+                @if (selectedUsers().length > 0) {
+                  <th>Ações do Usuário</th>
+                }
               </tr>
             </thead>
             <tbody>
               @for (dia of paginatedMarcacoesPorDia; track dia.matricula + dia.data) {
                 @if ($index === 0 || dia.data !== paginatedMarcacoesPorDia[$index - 1].data) {
                   <tr class="date-group-row">
-                    <td colspan="7">
+                    <td [attr.colspan]="selectedUsers().length > 0 ? 8 : 7">
                       <div class="date-header">
                         <lucide-icon name="calendar" [size]="16"></lucide-icon>
                         {{ dia.getDataFormatada() }} - {{ dia.getDiaSemana() }}
@@ -448,6 +622,21 @@
                       {{ getStatusRelatorio(dia, dia.matricula) === '--' ? '--' : (getStatusRelatorio(dia, dia.matricula) | titleCaseCustom) }}
                     </span>
                   </td>
+                  @if (selectedUsers().length > 0) {
+                    <td>
+                      <div class="acoes-usuario-list">
+                        @for (acao of getAcoesDoDia(dia); track acao.id + '-' + acao.tabela + '-' + acao.data + '-' + $index) {
+                          <div class="acao-usuario-item">
+                            <span class="acao-usuario-autor">{{ acao.usuario }}</span>
+                            <span class="acao-usuario-desc">{{ acao.descricao }}</span>
+                            @if (formatarHoraAcao(acao.timestamp)) {
+                              <span class="acao-usuario-tempo">{{ formatarHoraAcao(acao.timestamp) }}</span>
+                            }
+                          </div>
+                        }
+                      </div>
+                    </td>
+                  }
                 </tr>
               }
             </tbody>

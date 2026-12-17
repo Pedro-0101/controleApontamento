@@ -18,8 +18,28 @@ import { ToastService } from '../../core/services/toast/toast.service';
 import { TitleCaseCustomPipe } from '../../shared/pipes/title-case-custom.pipe';
 import { AdmUnitService } from '../../core/services/admUnits/adm-unit.service';
 import { AdmUnit } from '../../models/admUnit/adm-unit';
+import { AuditLog, AuditLogService } from '../../core/services/audit-log/audit-log.service';
+import { AuthService } from '../../core/services/auth/auth.service';
 
-type TipoRelatorio = 'espelho' | 'vr' | 'faltas';
+type TipoRelatorio = 'espelho' | 'vr' | 'faltas' | 'usuario';
+
+interface GrupoDiaUsuario {
+  dataIso: string;
+  dataFormatada: string;
+  diaSemana: string;
+  dias: MarcacaoDia[];
+}
+
+interface AcaoUsuarioDia {
+  id: number;
+  usuario: string;
+  acao: string;
+  tabela: string;
+  matricula: string;
+  data: string; // YYYY-MM-DD (dia lógico afetado)
+  descricao: string;
+  timestamp: string;
+}
 
 // Status conhecidos de um dia. Usado como base do filtro de status;
 // status vindos de eventos também são adicionados dinamicamente após a geração.
@@ -95,6 +115,8 @@ export class Relatorios {
   private marcacaoService = inject(MarcacaoService);
   private toastService = inject(ToastService);
   private admUnitService = inject(AdmUnitService);
+  private auditLogService = inject(AuditLogService);
+  private authService = inject(AuthService);
 
   // Form data
   dataInicio = signal('');
@@ -104,6 +126,19 @@ export class Relatorios {
   selectedLocations = signal<string[]>([]);
   selectedClock = signal('');
   selectedStatuses = signal<string[]>([]);
+  selectedUsers = signal<string[]>([]);
+
+  // Ações do(s) usuário(s) selecionado(s) no período, usadas para filtrar dias
+  acoesUsuario = signal<AcaoUsuarioDia[]>([]);
+  private acoesPorDiaMap = computed(() => {
+    const map = new Map<string, AcaoUsuarioDia[]>();
+    for (const acao of this.acoesUsuario()) {
+      const key = `${String(acao.matricula).trim()}|${acao.data}`;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(acao);
+    }
+    return map;
+  });
 
   // Status encontrados no último relatório gerado (inclui status de eventos)
   private statusVistos = signal<string[]>([]);
@@ -117,6 +152,7 @@ export class Relatorios {
   companies = signal<string[]>([]);
   locations = signal<AdmUnit[]>([]);
   relogios = signal<Relogio[]>([]);
+  users = signal<string[]>([]);
 
   // Report data
   marcacoes = signal<Marcacao[]>([]);
@@ -138,6 +174,30 @@ export class Relatorios {
     this.resultadosVR().filter(r => !r.motivos.some(m => m.tipo === 'menos_90_dias'))
   );
 
+  // Agrupamento por data do relatório de ações por usuário
+  readonly diasAgrupadosUsuario = computed<GrupoDiaUsuario[]>(() => {
+    const mapa = new Map<string, GrupoDiaUsuario>();
+    for (const dia of this.marcacoesPorDia()) {
+      const dataIso = DateHelper.toIsoDate(dia.data).substring(0, 10);
+      if (!mapa.has(dataIso)) {
+        mapa.set(dataIso, {
+          dataIso,
+          dataFormatada: dia.getDataFormatada(),
+          diaSemana: dia.getDiaSemana(),
+          dias: []
+        });
+      }
+      mapa.get(dataIso)!.dias.push(dia);
+    }
+
+    return [...mapa.values()]
+      .sort((a, b) => a.dataIso.localeCompare(b.dataIso))
+      .map(grupo => ({
+        ...grupo,
+        dias: [...grupo.dias].sort((a, b) => a.nome.localeCompare(b.nome))
+      }));
+  });
+
   // Pagination
   currentPage = signal(1);
   itemsPerPage = signal(25);
@@ -155,16 +215,18 @@ export class Relatorios {
   async loadInitialData() {
     try {
       this.isLoading.set(true);
-      const [emps, clocks, locs] = await Promise.all([
+      const [emps, clocks, locs, users] = await Promise.all([
         this.employeeService.getAllEmployees(),
         this.relogioService.updateRelogios(),
-        this.admUnitService.getUnits()
+        this.admUnitService.getUnits(),
+        this.authService.getAdminUsers()
       ]);
       
       const activeEmps = emps.filter(e => e.ativo === 1);
       this.employees.set(activeEmps);
       this.relogios.set(clocks);
       this.locations.set(locs);
+      this.users.set(users);
 
       // Extract unique locations directly from employees to ensure matching values
       const distinctLocations = [...new Set(activeEmps.map(e => e.local).filter(l => !!l))].sort();
@@ -254,6 +316,11 @@ export class Relatorios {
       return;
     }
 
+    if (this.tipoRelatorio() === 'usuario' && this.selectedUsers().length === 0) {
+      this.toastService.warning('Selecione ao menos um usuário para gerar o relatório de ações.');
+      return;
+    }
+
     // Validate date range (max 31 days)
     const inicio = new Date(this.dataInicio());
     const fim = new Date(this.dataFim());
@@ -285,6 +352,15 @@ export class Relatorios {
       dataFimObj.setDate(dataFimObj.getDate() + 1);
 
       const dataFimDDMMYYYY = this.formatDateToDDMMYYYY(this.formatDateToInput(dataFimObj));
+
+      const usuariosSelecionados = this.tipoRelatorio() === 'usuario' ? this.selectedUsers() : [];
+      const acoesPromise: Promise<AuditLog[]> = usuariosSelecionados.length > 0
+        ? this.auditLogService.getAcoesPorUsuario({
+            dataInicio: this.dataInicio(),
+            dataFim: this.dataFim(),
+            usuarios: usuariosSelecionados
+          })
+        : Promise.resolve([]);
 
       let result: Marcacao[] = [];
 
@@ -323,6 +399,13 @@ export class Relatorios {
 
       this.marcacoes.set(result);
 
+      // Ações registradas pelos usuários selecionados, por dia lógico afetado
+      const logsUsuarios = await acoesPromise;
+      const acoesUsuarios = usuariosSelecionados.length > 0
+        ? this.transformarAcoes(logsUsuarios, this.dataInicio(), this.dataFim())
+        : [];
+      this.acoesUsuario.set(acoesUsuarios);
+
       // Format by day like main table
       // Format by day using the shared service logic
       // Determine target matriculas for optimization/filtering
@@ -333,12 +416,38 @@ export class Relatorios {
         targetMatriculas = this.filteredEmployees().map(e => e.matricula);
       }
 
+      // Com filtro de usuário, restringe aos funcionários/dias que tiveram ação
+      if (usuariosSelecionados.length > 0) {
+        const matriculasComAcao = [...new Set(acoesUsuarios.map(a => a.matricula))];
+        if (targetMatriculas) {
+          const acaoSet = new Set(matriculasComAcao);
+          targetMatriculas = targetMatriculas.filter(m => acaoSet.has(String(m).trim()));
+        } else {
+          targetMatriculas = matriculasComAcao;
+        }
+      }
+
       const marcacoesOrdenadas = result.sort((a, b) => a.cpf.localeCompare(b.cpf));
 
       // Use original end date for display/formatting so it doesn't show the extra day
       const originalDataFimDDMMYYYY = this.formatDateToDDMMYYYY(this.dataFim());
 
-      const marcacoesPorDia = await this.marcacaoService.formatarMarcacoesPorDia(marcacoesOrdenadas, dataInicioDDMMYYYY, originalDataFimDDMMYYYY, targetMatriculas);
+      let marcacoesPorDia: MarcacaoDia[] = [];
+      if (usuariosSelecionados.length > 0 && (!targetMatriculas || targetMatriculas.length === 0)) {
+        marcacoesPorDia = [];
+      } else {
+        marcacoesPorDia = await this.marcacaoService.formatarMarcacoesPorDia(
+          marcacoesOrdenadas,
+          dataInicioDDMMYYYY,
+          originalDataFimDDMMYYYY,
+          targetMatriculas
+        );
+      }
+
+      // Filtra somente os dias em que os usuários selecionados mexeram
+      if (usuariosSelecionados.length > 0) {
+        marcacoesPorDia = this.filtrarDiasPorAcoes(marcacoesPorDia, acoesUsuarios);
+      }
 
       // Mantém disponíveis para o filtro todos os status presentes no período
       this.statusVistos.set([
@@ -364,6 +473,8 @@ export class Relatorios {
     this.selectedLocations.set([]);
     this.selectedClock.set('');
     this.selectedStatuses.set([]);
+    this.selectedUsers.set([]);
+    this.acoesUsuario.set([]);
     this.statusVistos.set([]);
     this.setDefaultDates();
     this.marcacoes.set([]);
@@ -395,6 +506,143 @@ export class Relatorios {
 
   onStatusSelectionChange(selected: string[]) {
     this.selectedStatuses.set(selected);
+  }
+
+  onUserSelectionChange(selected: string[]) {
+    this.selectedUsers.set(selected);
+  }
+
+  // ── Filtro por usuário (auditoria) ────────────────────────────────────────
+
+  private normalizarDataIso(raw: any): string | null {
+    if (!raw) return null;
+    const s = String(raw).trim();
+    if (!s) return null;
+
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    if (/^\d{4}-\d{2}-\d{2}/.test(s) && !s.includes('T')) return s.substring(0, 10);
+
+    if (/^\d{2}\/\d{2}\/\d{4}/.test(s)) {
+      const [d, m, y] = s.substring(0, 10).split('/');
+      return `${y}-${m}-${d}`;
+    }
+
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+    return null;
+  }
+
+  private somarDiaIso(iso: string, dias: number): string {
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() + dias);
+    return this.formatDateToInput(dt);
+  }
+
+  private transformarAcoes(logs: AuditLog[], dataInicio: string, dataFim: string): AcaoUsuarioDia[] {
+    const acoes: AcaoUsuarioDia[] = [];
+
+    for (const log of logs) {
+      const dn = log.dados_novos || {};
+      const da = log.dados_antigos || {};
+      const matricula = String(
+        log.matricula_funcionario ||
+        dn.matricula ||
+        da.matricula ||
+        dn.matricula_funcionario ||
+        da.matricula_funcionario ||
+        ''
+      ).trim();
+      if (!matricula) continue;
+
+      let data = this.normalizarDataIso(
+        log.data_marcacao ?? dn.data ?? da.data ?? dn.data_marcacao ?? da.data_marcacao
+      );
+      if (!data) continue;
+
+      // Ponto manual lançado antes das 05:00 pertence ao dia lógico anterior.
+      if (log.tabela === 'ponto_manual') {
+        const hora = String(dn.hora ?? da.hora ?? '');
+        const hh = parseInt(hora.split(':')[0], 10);
+        if (!isNaN(hh) && hh < 5) {
+          data = this.somarDiaIso(data, -1);
+        }
+      }
+
+      if (data < dataInicio || data > dataFim) continue;
+
+      acoes.push({
+        id: log.id,
+        usuario: log.usuario || 'Sistema',
+        acao: log.acao,
+        tabela: log.tabela,
+        matricula,
+        data,
+        descricao: this.descreverAcao(log, dn, da),
+        timestamp: log.timestamp
+      });
+    }
+
+    return acoes.sort((a, b) => {
+      const cmp = String(a.timestamp || '').localeCompare(String(b.timestamp || ''));
+      return cmp !== 0 ? cmp : a.id - b.id;
+    });
+  }
+
+  private descreverAcao(log: AuditLog, dn: any, da: any): string {
+    const hora = (v: any) => (v ? String(v).substring(0, 5) : '');
+
+    if (log.tabela === 'comentario_dia') {
+      if (log.acao === 'CREATE') {
+        const texto = String(dn.comentario || '').trim();
+        return texto ? `Adicionou comentário: "${texto}"` : 'Adicionou comentário';
+      }
+      return `${log.acao} em comentário`;
+    }
+
+    if (log.tabela === 'ponto_manual') {
+      if (log.acao === 'CREATE' && dn.hora) return `Inseriu ponto ${hora(dn.hora)}`;
+      if (log.acao === 'UPDATE' && dn.hora) {
+        return da.hora
+          ? `Alterou ponto de ${hora(da.hora)} para ${hora(dn.hora)}`
+          : `Alterou ponto para ${hora(dn.hora)}`;
+      }
+      if (log.acao === 'DELETE' && da.hora) return `Removeu ponto ${hora(da.hora)}`;
+      return `${log.acao} em ponto manual`;
+    }
+
+    if (log.tabela === 'marcacao_desconsiderada') {
+      const h = hora(dn.hora || da.hora);
+      if (log.acao === 'IGNORE_POINT') return `Desconsiderou ponto${h ? ' ' + h : ''}`;
+      if (log.acao === 'UNIGNORE_POINT') return `Reconsiderou ponto${h ? ' ' + h : ''}`;
+      return `${log.acao} em marcação`;
+    }
+
+    return `${log.acao} em ${log.tabela}`;
+  }
+
+  private filtrarDiasPorAcoes(dias: MarcacaoDia[], acoes: AcaoUsuarioDia[]): MarcacaoDia[] {
+    const chaves = new Set(acoes.map(a => `${String(a.matricula).trim()}|${a.data}`));
+    return dias.filter(dia => {
+      const dataIso = DateHelper.toIsoDate(dia.data).substring(0, 10);
+      return chaves.has(`${String(dia.matricula).trim()}|${dataIso}`);
+    });
+  }
+
+  getAcoesDoDia(dia: MarcacaoDia): AcaoUsuarioDia[] {
+    const dataIso = DateHelper.toIsoDate(dia.data).substring(0, 10);
+    return this.acoesPorDiaMap().get(`${String(dia.matricula).trim()}|${dataIso}`) || [];
+  }
+
+  formatarHoraAcao(timestamp: string): string {
+    if (!timestamp) return '';
+    const partes = String(timestamp).split(' ');
+    return partes.length > 1 ? partes[1].substring(0, 5) : '';
   }
 
   private filtrarPorStatus(dias: MarcacaoDia[]): MarcacaoDia[] {
@@ -611,8 +859,11 @@ export class Relatorios {
         `Gerado em: ${new Date().toLocaleString('pt-BR')} — ${this.resultadosVR().length} funcionário(s) não apto(s)`,
         14, 29
       );
+      if (this.selectedUsers().length > 0) {
+        doc.text(`Usuarios: ${this.selectedUsers().join(', ')}`, 14, 34);
+      }
 
-      let currentY = 35;
+      let currentY = this.selectedUsers().length > 0 ? 40 : 35;
 
       // Seção 1: Experiência
       const exp = this.resultadosVRExperiencia();
@@ -757,6 +1008,9 @@ export class Relatorios {
         `Gerado em: ${new Date().toLocaleString('pt-BR')} — ${this.resultadosFaltas().length} funcionario(s) com falta confirmada`,
         14, 29
       );
+      if (this.selectedUsers().length > 0) {
+        doc.text(`Usuarios: ${this.selectedUsers().join(', ')}`, 14, 34);
+      }
 
       const body = this.resultadosFaltas().map(r => [
         this.toTitleCase(r.nome),
@@ -767,7 +1021,7 @@ export class Relatorios {
       ]);
 
       autoTable(doc, {
-        startY: 35,
+        startY: this.selectedUsers().length > 0 ? 40 : 35,
         head: [['Nome', 'Matricula', 'Empresa', 'Local', 'Faltas']],
         body,
         theme: 'grid',
@@ -842,18 +1096,110 @@ export class Relatorios {
     }
   }
 
+  async exportarUsuarioPDF(): Promise<void> {
+    try {
+      const jsPDF = (await import('jspdf')).default;
+      const autoTable = (await import('jspdf-autotable')).default;
+      const doc = new jsPDF();
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(16);
+      doc.text('Relatorio de Acoes por Usuario', 14, 15);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(107, 114, 128);
+      doc.text(`Periodo: ${this.periodoGerado}`, 14, 23);
+      doc.text(`Usuarios: ${this.selectedUsers().join(', ')}`.substring(0, 140), 14, 28);
+      doc.text(
+        `Gerado em: ${new Date().toLocaleString('pt-BR')}  |  ${this.diasAgrupadosUsuario().length} dia(s)  |  ${this.acoesUsuario().length} acao(oes)`,
+        14, 33
+      );
+      doc.setTextColor(0, 0, 0);
+
+      let currentY = 41;
+
+      for (const grupo of this.diasAgrupadosUsuario()) {
+        if (currentY > 248) {
+          doc.addPage();
+          currentY = 18;
+        }
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(11);
+        doc.setTextColor(30, 64, 175);
+        doc.text(`${grupo.dataFormatada} - ${grupo.diaSemana}`, 14, currentY);
+        doc.setTextColor(0, 0, 0);
+        currentY += 4;
+
+        const body = grupo.dias.map(dia => [
+          dia.matricula,
+          this.toTitleCase(dia.nome),
+          this.formatarMarcacoesDia(dia).map(m => m.label).join(' '),
+          dia.getHorasTrabalhadas(),
+          this.getStatusRelatorio(dia, dia.matricula),
+          formatarComentarios(dia.comentarios),
+          this.getAcoesDoDia(dia).map(a => {
+            const horaAcao = this.formatarHoraAcao(a.timestamp);
+            return `${a.usuario}: ${a.descricao}${horaAcao ? ` (${horaAcao})` : ''}`;
+          }).join('\n')
+        ]);
+
+        autoTable(doc, {
+          startY: currentY,
+          head: [['Matricula', 'Nome', 'Marcacoes', 'Horas', 'Status', 'Comentarios', 'Acoes do Usuario']],
+          body,
+          theme: 'grid',
+          styles: { fontSize: 7.5, cellPadding: [1.5, 2.5], overflow: 'linebreak' },
+          headStyles: { fillColor: [80, 80, 80], textColor: [255, 255, 255], fontStyle: 'bold' },
+          columnStyles: {
+            0: { cellWidth: 17 },
+            1: { cellWidth: 36 },
+            2: { cellWidth: 30 },
+            3: { cellWidth: 13, halign: 'center' },
+            4: { cellWidth: 22, halign: 'center' },
+            5: { cellWidth: 30 },
+            6: { cellWidth: 34 }
+          },
+          didParseCell: (data: any) => {
+            if (data.section !== 'body') return;
+            if (data.column.index === 4) {
+              const cor = this.pdfStatusColor(data.cell.raw);
+              if (cor) {
+                data.cell.styles.textColor = cor.text;
+                data.cell.styles.fontStyle = 'bold';
+              }
+            }
+          }
+        });
+
+        currentY = (doc as any).lastAutoTable.finalY + 10;
+      }
+
+      doc.save(`relatorio-acoes-usuario-${Date.now()}.pdf`);
+    } catch (error) {
+      console.error('Erro ao exportar PDF de ações por usuário:', error);
+      alert('Erro ao exportar PDF.');
+    }
+  }
+
   private prepareExportData() {
     // Flatten data for CSV/Excel: One row per day per employee
     const flatData: any[] = [];
 
-    // Sort by Employee Name, then Date
-    const sortedData = [...this.marcacoesPorDia()].sort((a, b) => {
-      const nameCompare = a.nome.localeCompare(b.nome);
-      if (nameCompare !== 0) return nameCompare;
+    const porData = this.tipoRelatorio() === 'usuario';
 
-      const dateA = new Date(a.data);
-      const dateB = new Date(b.data);
-      return dateA.getTime() - dateB.getTime();
+    // No relatório por usuário, agrupa por data; nos demais, por funcionário.
+    const sortedData = [...this.marcacoesPorDia()].sort((a, b) => {
+      const dateCompare = DateHelper.toIsoDate(a.data).localeCompare(DateHelper.toIsoDate(b.data));
+      const nameCompare = a.nome.localeCompare(b.nome);
+
+      if (porData) {
+        return dateCompare !== 0 ? dateCompare : nameCompare;
+      }
+
+      if (nameCompare !== 0) return nameCompare;
+      return dateCompare;
     });
 
     sortedData.forEach(dia => {
@@ -873,7 +1219,13 @@ export class Relatorios {
         }).join(', '),
         HorasTrabalhadas: dia.getHorasTrabalhadas(),
         Status: this.getStatusRelatorio(dia, dia.matricula),
-        Comentarios: formatarComentarios(dia.comentarios)
+        Comentarios: formatarComentarios(dia.comentarios),
+        ...(porData ? {
+          AcoesUsuario: this.getAcoesDoDia(dia).map(a => {
+            const horaAcao = this.formatarHoraAcao(a.timestamp);
+            return `${a.usuario}: ${a.descricao}${horaAcao ? ` (${horaAcao})` : ''}`;
+          }).join(' | ')
+        } : {})
       });
     });
 
@@ -1014,7 +1366,8 @@ export class Relatorios {
     doc.setFontSize(9);
     doc.setTextColor(COR_CINZA[0], COR_CINZA[1], COR_CINZA[2]);
     doc.text(`Periodo: ${periodo}`, 14, 27);
-    doc.text(`Gerado em: ${geradoEm}  |  ${funcionarios.length} funcionario(s)`, 14, 33);
+    const usuariosResumo = this.selectedUsers().length > 0 ? `  |  Usuarios: ${this.selectedUsers().join(', ')}` : '';
+    doc.text(`Gerado em: ${geradoEm}  |  ${funcionarios.length} funcionario(s)${usuariosResumo}`.substring(0, 150), 14, 33);
     doc.setTextColor(0, 0, 0);
 
     doc.setDrawColor(229, 231, 235);
@@ -1115,43 +1468,69 @@ export class Relatorios {
     doc.setTextColor(107, 114, 128);
     const metaLine = [`Matricula: ${func.matricula}`, ...(func.empresa ? [this.toTitleCase(func.empresa)] : []), ...(func.cargo ? [this.toSentenceCase(func.cargo)] : [])];
     doc.text(metaLine.join('  |  '), 14, 23);
+    const temFiltroUsuario = this.selectedUsers().length > 0;
     doc.text(`Periodo: ${periodo}`, 14, 29);
+    if (temFiltroUsuario) {
+      doc.text(`Usuarios: ${this.selectedUsers().join(', ')}`.substring(0, 120), 14, 34);
+    }
     doc.setTextColor(0, 0, 0);
 
+    const linhaY = temFiltroUsuario ? 38 : 34;
     doc.setDrawColor(229, 231, 235);
     doc.setLineWidth(0.5);
-    doc.line(14, 34, 196, 34);
+    doc.line(14, linhaY, 196, linhaY);
 
     // Build row metadata — hora in HH:MM, flag manual and desconsiderado
     const rowsMeta = func.dias.map(dia => this.formatarMarcacoesDia(dia));
 
-    const tableBody = func.dias.map((dia, i) => [
-      dia.getDataFormatada(),
-      dia.getDiaSemana().substring(0, 3),
-      // Separador simples: o jsPDF colapsa espaços múltiplos ao quebrar o texto
-      // da célula, então usar '  ' aqui faria os pontos redesenhados ficarem
-      // deslocados em relação ao texto original.
-      rowsMeta[i].map(m => m.label).join(' '),
-      dia.getHorasTrabalhadas(),
-      this.getStatusRelatorio(dia, func.matricula),
-      formatarComentarios(dia.comentarios)
-    ]);
+    const tableBody = func.dias.map((dia, i) => {
+      const linha = [
+        dia.getDataFormatada(),
+        dia.getDiaSemana().substring(0, 3),
+        // Separador simples: o jsPDF colapsa espaços múltiplos ao quebrar o texto
+        // da célula, então usar '  ' aqui faria os pontos redesenhados ficarem
+        // deslocados em relação ao texto original.
+        rowsMeta[i].map(m => m.label).join(' '),
+        dia.getHorasTrabalhadas(),
+        this.getStatusRelatorio(dia, func.matricula),
+        formatarComentarios(dia.comentarios)
+      ];
+      if (temFiltroUsuario) {
+        linha.push(this.getAcoesDoDia(dia).map(a => {
+          const horaAcao = this.formatarHoraAcao(a.timestamp);
+          return `${a.usuario}: ${a.descricao}${horaAcao ? ` (${horaAcao})` : ''}`;
+        }).join('\n'));
+      }
+      return linha;
+    });
 
     autoTable(doc, {
-      startY: 38,
-      head: [['Data', 'Dia', 'Marcacoes', 'Horas', 'Status', 'Comentarios']],
+      startY: linhaY + 4,
+      head: [temFiltroUsuario
+        ? ['Data', 'Dia', 'Marcacoes', 'Horas', 'Status', 'Comentarios', 'Acoes do Usuario']
+        : ['Data', 'Dia', 'Marcacoes', 'Horas', 'Status', 'Comentarios']],
       body: tableBody,
       theme: 'grid',
-      styles: { fontSize: 8, cellPadding: [1.5, 3] },
+      styles: { fontSize: 8, cellPadding: [1.5, 3], overflow: 'linebreak' },
       headStyles: { fillColor: [80, 80, 80], textColor: [255, 255, 255], fontStyle: 'bold' },
-      columnStyles: {
-        0: { cellWidth: 20 },
-        1: { cellWidth: 12 },
-        2: { cellWidth: 60 },
-        3: { cellWidth: 16, halign: 'center' },
-        4: { cellWidth: 26, halign: 'center' },
-        5: { cellWidth: 48 }
-      },
+      columnStyles: temFiltroUsuario
+        ? {
+            0: { cellWidth: 16 },
+            1: { cellWidth: 10 },
+            2: { cellWidth: 40 },
+            3: { cellWidth: 14, halign: 'center' },
+            4: { cellWidth: 21, halign: 'center' },
+            5: { cellWidth: 38 },
+            6: { cellWidth: 43 }
+          }
+        : {
+            0: { cellWidth: 20 },
+            1: { cellWidth: 12 },
+            2: { cellWidth: 60 },
+            3: { cellWidth: 16, halign: 'center' },
+            4: { cellWidth: 26, halign: 'center' },
+            5: { cellWidth: 48 }
+          },
       didParseCell: (data: any) => {
         if (data.section !== 'body') return;
         // Status column: only color the text, no background fill

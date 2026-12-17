@@ -10,7 +10,8 @@ export interface AuditLog {
   tabela: string;
   registro_id: number;
   matricula_funcionario: string | null;
-  nome_funcionario: string;
+  nome_funcionario?: string;
+  data_marcacao?: string | null;
   dados_antigos: any;
   dados_novos: any;
   timestamp: string;
@@ -60,6 +61,32 @@ export class AuditLogService {
       return [];
     } catch (error) {
       console.error('Error fetching audit logs:', error);
+      return [];
+    }
+  }
+
+  /**
+   * Retorna as ações registradas por usuários, filtrando pela data do dia
+   * afetado (data_marcacao) e sem o limite de 500 registros da auditoria.
+   */
+  async getAcoesPorUsuario(filters: { dataInicio: string; dataFim: string; usuarios: string[] }): Promise<AuditLog[]> {
+    if (!filters.usuarios || filters.usuarios.length === 0) return [];
+
+    try {
+      const response = await firstValueFrom(
+        this.http.post<{ success: boolean; logs: any[] }>(`${environment.apiUrlBackend}/relatorios/acoes-usuario`, filters)
+      );
+
+      if (response.success) {
+        return response.logs.map(log => ({
+          ...log,
+          dados_antigos: log.dados_antigos ? JSON.parse(log.dados_antigos) : null,
+          dados_novos: log.dados_novos ? JSON.parse(log.dados_novos) : null
+        }));
+      }
+      return [];
+    } catch (error) {
+      console.error('Error fetching user actions:', error);
       return [];
     }
   }
